@@ -1,5 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 import type {
   GreenhouseClientOptions,
   GreenhouseGetJobsOptions,
@@ -181,7 +179,7 @@ export class GreenhouseClient {
 
     const delayMs = this.calculateRetryDelayMs(attempt, result.error);
     this.emitRetry({ attempt, delayMs, error: result.error, url: url.toString() });
-    await delay(delayMs);
+    await Bun.sleep(delayMs);
     return this.requestJsonAttempt(url, options, attempt + 1);
   }
 

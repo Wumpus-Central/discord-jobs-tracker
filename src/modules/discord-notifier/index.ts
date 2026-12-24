@@ -1,5 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 import { logger } from "#src/logger.js";
 import type { StepHandler } from "#src/pipeline.js";
 import { executeWebhook } from "#src/modules/discord/index.js";
@@ -33,7 +31,7 @@ export const discordNotifier: StepHandler = async (ctx) => {
 
   for (const [index, messageEmbeds] of chunks.entries()) {
     if (index > 0) {
-      await delay(MESSAGE_DELAY_MS);
+      await Bun.sleep(MESSAGE_DELAY_MS);
     }
 
     await executeWebhook({ embeds: messageEmbeds });
