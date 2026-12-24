@@ -10,6 +10,11 @@ const COLOR_EDITED = 0xfee75c;
 const MAX_CHANGES_PER_JOB = 6;
 const MAX_CHANGE_VALUE_CHARS = 160;
 
+export const MAX_EMBED_TITLE_CHARS = 256;
+export const MAX_EMBED_DESCRIPTION_CHARS = 4096;
+export const MAX_EMBED_FOOTER_CHARS = 2048;
+export const MAX_EMBED_CHARS_PER_MESSAGE = 6000;
+
 export function createAddedJobEmbed(entry: AddedJob): Embed {
   return createJobEmbed(entry.job, entry.board.label, COLOR_ADDED);
 }
@@ -19,24 +24,34 @@ export function createRemovedJobEmbed(entry: RemovedJob): Embed {
 }
 
 export function createEditedJobEmbed(entry: EditedJob): Embed {
-  return createJobEmbed(entry.job, entry.board.label, COLOR_EDITED, formatChanges(entry.changes));
+  return createJobEmbed(entry.job, entry.board.label, COLOR_EDITED, entry.changes);
 }
 
 function createJobEmbed(
   job: StoredJob,
   boardLabel: string,
   color: number,
-  details?: string,
+  changes?: readonly FieldChange[],
 ): Embed {
-  const description = getJobDescription(job);
-  const fullDescription = details === undefined ? description : `${description}\n\n${details}`;
+  const title = truncate(job.title, MAX_EMBED_TITLE_CHARS);
+  const footerText = truncate(`Board: ${boardLabel}`, MAX_EMBED_FOOTER_CHARS);
+  const maxDescriptionChars = Math.min(
+    MAX_EMBED_DESCRIPTION_CHARS,
+    MAX_EMBED_CHARS_PER_MESSAGE - title.length - footerText.length,
+  );
+  const baseDescription = truncate(getJobDescription(job), maxDescriptionChars);
+  const detailsBudget = maxDescriptionChars - baseDescription.length - 2;
+  const details =
+    changes === undefined ? undefined : formatChanges(changes, detailsBudget);
+  const fullDescription =
+    details === undefined ? baseDescription : `${baseDescription}\n\n${details}`;
 
   return new EmbedBuilder()
-    .title(job.title)
+    .title(title)
     .url(job.absolute_url)
     .color(color)
     .description(fullDescription)
-    .footer(`Board: ${boardLabel}`)
+    .footer(footerText)
     .build();
 }
 
@@ -53,32 +68,54 @@ function getJobDescription(job: StoredJob): string {
     .join("\n");
 }
 
-function formatChanges(changes: readonly FieldChange[]): string {
+function formatChanges(
+  changes: readonly FieldChange[],
+  maxChars: number,
+): string | undefined {
   const visibleChanges = changes.slice(0, MAX_CHANGES_PER_JOB);
-  const hiddenCount = changes.length - visibleChanges.length;
   const lines: string[] = [];
+  let includedCount = 0;
 
   for (const change of visibleChanges) {
-    if (lines.length > 0) {
-      lines.push("");
-    }
-
-    lines.push(
+    const entryLines = [
       change.path,
       `- ${formatValue(change.oldValue)}`,
       `+ ${formatValue(change.newValue)}`,
-    );
-  }
+    ];
+    const candidateLines = lines.length > 0 ? [...lines, "", ...entryLines] : entryLines;
+    const remainingAfter = changes.length - (includedCount + 1);
+    const candidateBlock = buildChangesBlock(candidateLines, remainingAfter);
 
-  if (hiddenCount > 0) {
-    if (lines.length > 0) {
-      lines.push("");
+    if (candidateBlock.length > maxChars) {
+      break;
     }
 
-    lines.push(`…and ${hiddenCount} more changes`);
+    lines.splice(0, lines.length, ...candidateLines);
+    includedCount += 1;
   }
 
-  return ["**Changes**", "```diff", ...lines, "```"].join("\n");
+  const hiddenCount = changes.length - includedCount;
+  const block = buildChangesBlock(lines, hiddenCount);
+
+  if (block.length <= maxChars) {
+    return block;
+  }
+
+  return undefined;
+}
+
+function buildChangesBlock(lines: readonly string[], hiddenCount: number): string {
+  const blockLines = [...lines];
+
+  if (hiddenCount > 0) {
+    if (blockLines.length > 0) {
+      blockLines.push("");
+    }
+
+    blockLines.push(`…and ${hiddenCount} more changes`);
+  }
+
+  return ["**Changes**", "```diff", ...blockLines, "```"].join("\n");
 }
 
 function formatValue(value: unknown): string {
@@ -91,9 +128,23 @@ function formatValue(value: unknown): string {
       ? value.replace(/\s+/g, " ").trim()
       : JSON.stringify(value) ?? String(value);
 
-  return normalizedText.length <= MAX_CHANGE_VALUE_CHARS
-    ? normalizedText
-    : `${normalizedText.slice(0, MAX_CHANGE_VALUE_CHARS - 1)}…`;
+  return truncate(normalizedText, MAX_CHANGE_VALUE_CHARS);
+}
+
+function truncate(value: string, maxChars: number): string {
+  if (maxChars <= 0) {
+    return "";
+  }
+
+  if (value.length <= maxChars) {
+    return value;
+  }
+
+  if (maxChars === 1) {
+    return "…";
+  }
+
+  return `${value.slice(0, maxChars - 1)}…`;
 }
 
 function getDepartment(job: StoredJob): string | null {
