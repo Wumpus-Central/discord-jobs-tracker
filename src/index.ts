@@ -8,8 +8,10 @@ import { saveState } from "#src/modules/save-state/index.js";
 import { parseSteps } from "#src/utils/args.js";
 
 const pipeline = new Pipeline()
-  .step("load-state", loadState)
-  .step("collect-jobs", collectJobs)
+  .parallel([
+    { name: "load-state", handler: loadState },
+    { name: "collect-jobs", handler: collectJobs },
+  ])
   .step("build-state", buildState)
   .step("diff-jobs", diffJobs)
   .step("discord-notifier", discordNotifier)
