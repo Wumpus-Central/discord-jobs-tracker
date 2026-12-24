@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
-
 import { logger } from "#src/logger.js";
 import type { StepHandler } from "#src/pipeline.js";
 import { saveGist } from "#src/modules/opengist/index.js";
@@ -16,7 +14,7 @@ export const saveState: StepHandler = async (ctx) => {
 
   const oldState = ctx.state["oldState"];
 
-  if (oldState !== undefined && isDeepStrictEqual(oldState, newState)) {
+  if (oldState !== undefined && Bun.deepEquals(oldState, newState, true)) {
     log.info("State unchanged, skipping save");
     return ctx;
   }
